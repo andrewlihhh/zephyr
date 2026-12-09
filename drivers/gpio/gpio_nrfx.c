@@ -14,6 +14,7 @@
 #include <zephyr/dt-bindings/gpio/nordic-nrf-gpio.h>
 #include <zephyr/irq.h>
 #include <zephyr/pm/device.h>
+#include <zephyr/spinlock.h>
 #include <soc.h>
 
 #include <zephyr/drivers/gpio/gpio_utils.h>
@@ -444,6 +445,8 @@ static int chan_alloc(const struct gpio_nrfx_cfg *cfg, gpio_pin_t pin, uint8_t *
 	return nrfx_gpiote_channel_alloc(cfg->gpiote, ch);
 }
 
+static struct k_spinlock gpiote_lock;
+
 static int gpio_nrfx_pin_interrupt_configure(const struct device *port,
 					     gpio_pin_t pin,
 					     enum gpio_int_mode mode,
@@ -451,17 +454,20 @@ static int gpio_nrfx_pin_interrupt_configure(const struct device *port,
 {
 	const struct gpio_nrfx_cfg *cfg = get_port_cfg(port);
 	uint32_t abs_pin = NRF_GPIO_PIN_MAP(cfg->port_num, pin);
-	int err;
+	k_spinlock_key_t key;
+	int err = 0;
 	uint8_t ch;
 
 	if (!use_gpiote(cfg)) {
 		return -ENOTSUP;
 	}
 
+	key = k_spin_lock(&gpiote_lock);
+
 	if (mode == GPIO_INT_MODE_DISABLED) {
 		nrfx_gpiote_trigger_disable(cfg->gpiote, abs_pin);
 
-		return 0;
+		goto out;
 	}
 
 #if NRF_GPIO_HAS_DETECT_MODE
@@ -485,7 +491,7 @@ static int gpio_nrfx_pin_interrupt_configure(const struct device *port,
 		if (err == -EINVAL) {
 			err = chan_alloc(cfg, pin, &ch);
 			if (err < 0) {
-				return err;
+				goto out;
 			}
 		}
 
@@ -493,7 +499,8 @@ static int gpio_nrfx_pin_interrupt_configure(const struct device *port,
 	} else {
 #ifdef GPIOTE_FEATURE_FLAG
 		if (cfg->flags & GPIOTE_FLAG_NO_PORT_EVT) {
-			return -ENOTSUP;
+			err = -ENOTSUP;
+			goto out;
 		}
 #endif
 		/* If edge mode with channel was previously used and we are changing to sense or
@@ -508,12 +515,15 @@ static int gpio_nrfx_pin_interrupt_configure(const struct device *port,
 
 	err = nrfx_gpiote_input_configure(cfg->gpiote, abs_pin, &input_pin_config);
 	if (err < 0) {
-		return err;
+		goto out;
 	}
 
 	nrfx_gpiote_trigger_enable(cfg->gpiote, abs_pin, true);
 
-	return 0;
+out:
+	k_spin_unlock(&gpiote_lock, key);
+
+	return err;
 }
 
 static int gpio_nrfx_manage_callback(const struct device *port,
