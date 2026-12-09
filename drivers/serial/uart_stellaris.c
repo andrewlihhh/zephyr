@@ -83,6 +83,7 @@ struct uart_stellaris_dev_data_t {
 #ifdef CONFIG_UART_INTERRUPT_DRIVEN
 	uart_irq_callback_user_data_t cb;	/**< Callback function pointer */
 	void *cb_data;	/**< Callback function arg */
+	struct k_spinlock lock;
 #endif
 };
 
@@ -359,6 +360,8 @@ static void uart_stellaris_irq_tx_enable(const struct device *dev)
 	uint32_t saved_fbrd; /* saved UARTFBRD (fractional baud rate) register
 				*/
 	const struct uart_stellaris_config *config = dev->config;
+	struct uart_stellaris_dev_data_t * const dev_data = dev->data;
+	k_spinlock_key_t key;
 
 	if (first_time) {
 		/*
@@ -394,7 +397,9 @@ static void uart_stellaris_irq_tx_enable(const struct device *dev)
 		config->uart->ctl = saved_ctl;
 	}
 
+	key = k_spin_lock(&dev_data->lock);
 	config->uart->im |= UARTTIM_TXIM;
+	k_spin_unlock(&dev_data->lock, key);
 }
 
 /**
@@ -405,8 +410,11 @@ static void uart_stellaris_irq_tx_enable(const struct device *dev)
 static void uart_stellaris_irq_tx_disable(const struct device *dev)
 {
 	const struct uart_stellaris_config *config = dev->config;
+	struct uart_stellaris_dev_data_t * const dev_data = dev->data;
+	k_spinlock_key_t key = k_spin_lock(&dev_data->lock);
 
 	config->uart->im &= ~UARTTIM_TXIM;
+	k_spin_unlock(&dev_data->lock, key);
 }
 
 /**
@@ -431,8 +439,11 @@ static int uart_stellaris_irq_tx_ready(const struct device *dev)
 static void uart_stellaris_irq_rx_enable(const struct device *dev)
 {
 	const struct uart_stellaris_config *config = dev->config;
+	struct uart_stellaris_dev_data_t * const dev_data = dev->data;
+	k_spinlock_key_t key = k_spin_lock(&dev_data->lock);
 
 	config->uart->im |= UARTTIM_RXIM;
+	k_spin_unlock(&dev_data->lock, key);
 }
 
 /**
@@ -443,8 +454,11 @@ static void uart_stellaris_irq_rx_enable(const struct device *dev)
 static void uart_stellaris_irq_rx_disable(const struct device *dev)
 {
 	const struct uart_stellaris_config *config = dev->config;
+	struct uart_stellaris_dev_data_t * const dev_data = dev->data;
+	k_spinlock_key_t key = k_spin_lock(&dev_data->lock);
 
 	config->uart->im &= ~UARTTIM_RXIM;
+	k_spin_unlock(&dev_data->lock, key);
 }
 
 /**
@@ -469,9 +483,12 @@ static int uart_stellaris_irq_rx_ready(const struct device *dev)
 static void uart_stellaris_irq_err_enable(const struct device *dev)
 {
 	const struct uart_stellaris_config *config = dev->config;
+	struct uart_stellaris_dev_data_t * const dev_data = dev->data;
+	k_spinlock_key_t key = k_spin_lock(&dev_data->lock);
 
 	config->uart->im |= (UARTTIM_RTIM | UARTTIM_FEIM | UARTTIM_PEIM |
 			     UARTTIM_BEIM | UARTTIM_OEIM);
+	k_spin_unlock(&dev_data->lock, key);
 }
 
 /**
@@ -482,9 +499,12 @@ static void uart_stellaris_irq_err_enable(const struct device *dev)
 static void uart_stellaris_irq_err_disable(const struct device *dev)
 {
 	const struct uart_stellaris_config *config = dev->config;
+	struct uart_stellaris_dev_data_t * const dev_data = dev->data;
+	k_spinlock_key_t key = k_spin_lock(&dev_data->lock);
 
 	config->uart->im &= ~(UARTTIM_RTIM | UARTTIM_FEIM | UARTTIM_PEIM |
 			      UARTTIM_BEIM | UARTTIM_OEIM);
+	k_spin_unlock(&dev_data->lock, key);
 }
 
 /**
