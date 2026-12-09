@@ -62,6 +62,7 @@ struct uart_sifive_data {
 #ifdef CONFIG_UART_INTERRUPT_DRIVEN
 	uart_irq_callback_user_data_t callback;
 	void *cb_data;
+	struct k_spinlock lock;
 #endif
 };
 
@@ -174,8 +175,11 @@ static int uart_sifive_fifo_read(const struct device *dev,
 static void uart_sifive_irq_tx_enable(const struct device *dev)
 {
 	volatile struct uart_sifive_regs_t *uart = DEV_UART(dev);
+	struct uart_sifive_data *data = dev->data;
+	k_spinlock_key_t key = k_spin_lock(&data->lock);
 
 	uart->ie |= IE_TXWM;
+	k_spin_unlock(&data->lock, key);
 }
 
 /**
@@ -186,8 +190,11 @@ static void uart_sifive_irq_tx_enable(const struct device *dev)
 static void uart_sifive_irq_tx_disable(const struct device *dev)
 {
 	volatile struct uart_sifive_regs_t *uart = DEV_UART(dev);
+	struct uart_sifive_data *data = dev->data;
+	k_spinlock_key_t key = k_spin_lock(&data->lock);
 
 	uart->ie &= ~IE_TXWM;
+	k_spin_unlock(&data->lock, key);
 }
 
 /**
@@ -230,8 +237,11 @@ static int uart_sifive_irq_tx_complete(const struct device *dev)
 static void uart_sifive_irq_rx_enable(const struct device *dev)
 {
 	volatile struct uart_sifive_regs_t *uart = DEV_UART(dev);
+	struct uart_sifive_data *data = dev->data;
+	k_spinlock_key_t key = k_spin_lock(&data->lock);
 
 	uart->ie |= IE_RXWM;
+	k_spin_unlock(&data->lock, key);
 }
 
 /**
@@ -242,8 +252,11 @@ static void uart_sifive_irq_rx_enable(const struct device *dev)
 static void uart_sifive_irq_rx_disable(const struct device *dev)
 {
 	volatile struct uart_sifive_regs_t *uart = DEV_UART(dev);
+	struct uart_sifive_data *data = dev->data;
+	k_spinlock_key_t key = k_spin_lock(&data->lock);
 
 	uart->ie &= ~IE_RXWM;
+	k_spin_unlock(&data->lock, key);
 }
 
 /**
