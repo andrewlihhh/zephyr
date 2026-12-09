@@ -58,6 +58,7 @@ struct gpio_sifive_data {
 	struct gpio_driver_data common;
 	/* list of callbacks */
 	sys_slist_t cb;
+	struct k_spinlock lock;
 };
 
 /* Helper Macros for GPIO */
@@ -130,6 +131,8 @@ static int gpio_sifive_config(const struct device *dev,
 			      gpio_flags_t flags)
 {
 	volatile struct gpio_sifive_t *gpio = DEV_GPIO(dev);
+	struct gpio_sifive_data *data = DEV_GPIO_DATA(dev);
+	k_spinlock_key_t key;
 
 	/* We cannot support open-source open-drain configuration */
 	if ((flags & GPIO_SINGLE_ENDED) != 0) {
@@ -140,6 +143,8 @@ static int gpio_sifive_config(const struct device *dev,
 	if ((flags & GPIO_PULL_DOWN) != 0) {
 		return -ENOTSUP;
 	}
+
+	key = k_spin_lock(&data->lock);
 
 	/* Set pull-up if requested */
 	WRITE_BIT(gpio->pue, pin, flags & GPIO_PULL_UP);
@@ -157,6 +162,8 @@ static int gpio_sifive_config(const struct device *dev,
 	/* Enable input/output */
 	WRITE_BIT(gpio->out_en, pin, flags & GPIO_OUTPUT);
 	WRITE_BIT(gpio->in_en, pin, flags & GPIO_INPUT);
+
+	k_spin_unlock(&data->lock, key);
 
 	return 0;
 }
@@ -176,8 +183,12 @@ static int gpio_sifive_port_set_masked_raw(const struct device *dev,
 					   gpio_port_value_t value)
 {
 	volatile struct gpio_sifive_t *gpio = DEV_GPIO(dev);
+	struct gpio_sifive_data *data = DEV_GPIO_DATA(dev);
+	k_spinlock_key_t key = k_spin_lock(&data->lock);
 
 	gpio->out_val = (gpio->out_val & ~mask) | (value & mask);
+
+	k_spin_unlock(&data->lock, key);
 
 	return 0;
 }
@@ -186,8 +197,12 @@ static int gpio_sifive_port_set_bits_raw(const struct device *dev,
 					 gpio_port_pins_t mask)
 {
 	volatile struct gpio_sifive_t *gpio = DEV_GPIO(dev);
+	struct gpio_sifive_data *data = DEV_GPIO_DATA(dev);
+	k_spinlock_key_t key = k_spin_lock(&data->lock);
 
 	gpio->out_val |= mask;
+
+	k_spin_unlock(&data->lock, key);
 
 	return 0;
 }
@@ -196,8 +211,12 @@ static int gpio_sifive_port_clear_bits_raw(const struct device *dev,
 					   gpio_port_pins_t mask)
 {
 	volatile struct gpio_sifive_t *gpio = DEV_GPIO(dev);
+	struct gpio_sifive_data *data = DEV_GPIO_DATA(dev);
+	k_spinlock_key_t key = k_spin_lock(&data->lock);
 
 	gpio->out_val &= ~mask;
+
+	k_spin_unlock(&data->lock, key);
 
 	return 0;
 }
@@ -206,8 +225,12 @@ static int gpio_sifive_port_toggle_bits(const struct device *dev,
 					gpio_port_pins_t mask)
 {
 	volatile struct gpio_sifive_t *gpio = DEV_GPIO(dev);
+	struct gpio_sifive_data *data = DEV_GPIO_DATA(dev);
+	k_spinlock_key_t key = k_spin_lock(&data->lock);
 
 	gpio->out_val ^= mask;
+
+	k_spin_unlock(&data->lock, key);
 
 	return 0;
 }
@@ -219,6 +242,9 @@ static int gpio_sifive_pin_interrupt_configure(const struct device *dev,
 {
 	volatile struct gpio_sifive_t *gpio = DEV_GPIO(dev);
 	const struct gpio_sifive_config *cfg = DEV_GPIO_CFG(dev);
+	struct gpio_sifive_data *data = DEV_GPIO_DATA(dev);
+	k_spinlock_key_t key = k_spin_lock(&data->lock);
+	int ret = 0;
 
 	gpio->rise_ie &= ~BIT(pin);
 	gpio->fall_ie &= ~BIT(pin);
@@ -257,10 +283,13 @@ static int gpio_sifive_pin_interrupt_configure(const struct device *dev,
 		break;
 	default:
 		__ASSERT(false, "Invalid MODE %d passed to driver", mode);
-		return -ENOTSUP;
+		ret = -ENOTSUP;
+		break;
 	}
 
-	return 0;
+	k_spin_unlock(&data->lock, key);
+
+	return ret;
 }
 
 static int gpio_sifive_manage_callback(const struct device *dev,
